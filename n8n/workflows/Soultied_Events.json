@@ -1,0 +1,192 @@
+{
+  "name": "Soultied · Events",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "soultied-events",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "169244c2-19b7-4357-b385-66a237fd515f",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────────────────────\n// A2 · ON EVENT — Code node, mode \"Run Once for All Items\"\n// After the \"Events\" webhook. Turns one starter-pack event into:\n//   route: 'insert' (new place) · 'update' (change a place) · 'ignore'\n//   row:   the columns to write to the `places` table\n//   log:   one line for the `log` table\n// Next: Switch on route → HTTP \"Insert place\" / HTTP \"Save row\",\n// and HTTP \"Write log\" connected in parallel.\n// ─────────────────────────────────────────────────────────────\nconst H = 3.6e6;\nconst iso = ms => new Date(ms).toISOString();\n// Fields that must never carry over from an earlier run of the same place.\nconst CLEAN = {\n  pending_step: '', approved_step: '', send_after: '', draft_step: '', draft_text: '', draft_channel: '',\n  golden_slot: '', golden_tier: '', last_nudge_at: '', last_nudge_step: '', force_draft: '', last_block: '', joined_at: '',\n};\n\nconst b = $input.first().json.body || $input.first().json;\nconst now = iso(new Date(b.sim_now || b.at || Date.now()).getTime());\nconst c = b.consent || {};\nlet route = 'update', row = { place_id: b.place_id, updated_at: now }, detail = '';\n\nswitch (b.event) {\n  case 'place_created':\n    route = 'insert';\n    Object.assign(row, {\n      inviter_user_id: b.user_id, inviter_tz: b.timezone || 'UTC',\n      partner_tz: b.partner_tz || '', partner_nickname: b.partner_nickname || '',\n      consent_email: String(c.email === true), consent_push: String(c.push === true),\n      source: b.source || '', seat_status: 'no_invite', nudges_sent: '0', ...CLEAN,\n    });\n    detail = `room window: ${b.timezone} + ${b.partner_tz || 'city not set'}`;\n    break;\n  case 'invite_shared':\n    Object.assign(row, {\n      seat_status: 'waiting', invite_token: b.invite_token || '', invite_shared_at: now,\n      invite_expires_at: iso(new Date(now).getTime() + 7 * 24 * H),\n      nudges_sent: '0', next_nudge_at: iso(new Date(now).getTime() + 24 * H), // step 1 at +24h\n      ...CLEAN, // a re-shared invite starts the ladder fresh: no stale pending draft can block it\n    });\n    detail = `via ${b.channel || 'link'}; token is single-use, expires in 7 days`;\n    break;\n  case 'partner_joined':\n    Object.assign(row, {\n      seat_status: 'seated', next_nudge_at: '', pending_step: '', approved_step: '', send_after: '', joined_at: now,\n    });\n    detail = 'second seat taken; every pending nudge is cancelled';\n    break;\n  case 'demo_force_draft':\n    row.force_draft = b.text || '';\n    detail = 'fault injection: next draft replaced with bad copy';\n    break;\n  default:\n    route = 'ignore';\n}\n\nreturn [{\n  json: {\n    route, row,\n    log: { at: now, place_id: b.place_id || '', step: '', outcome: b.event || 'unknown', detail },\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "e574cd00-6f16-46d1-a671-f165d2be6d7c",
+      "name": "On event"
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ { insert: 0, update: 1 }[$json.route] ?? 2 }}"
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        448,
+        -16
+      ],
+      "id": "0f99406c-5206-4d85-aeea-6d05b4f0249d",
+      "name": "Route"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://YOUR-PROJECT.supabase.co/rest/v1/places?place_id=eq.{{ $json.row.place_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.row) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        864,
+        -16
+      ],
+      "id": "654fbb91-4fc7-4b69-9963-ffce811854de",
+      "name": "Save row"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT.supabase.co/rest/v1/places",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.row) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        736,
+        -176
+      ],
+      "id": "240c65b0-631a-4b0b-96e3-a43e566d7451",
+      "name": "Insert place"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT.supabase.co/rest/v1/log",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.log) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        848,
+        176
+      ],
+      "id": "7e831af3-cd1b-41c3-ba31-7ecbf467de4e",
+      "name": "Write log"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "On event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On event": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Insert place",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aanya made a place for you two · Soultied</title>
+<!-- What WhatsApp shows in the link preview. og:image must be an absolute URL once hosted:
+     open this page with ?og=1, screenshot the 1200×630 card, save it as og-card.png next to this file. -->
+<meta property="og:title" content="Aanya made a place for you two">
+<meta property="og:description" content="A little room on Soultied, just for the two of you. Your seat on the couch is waiting.">
+<meta property="og:image" content="og-card.png">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#2B1E1C; --paper:#F4E8D0; --paper-light:#FFF8EA; --terracotta:#B8674F;
+    --sage:#8A9A72; --butter:#E2B359; --cocoa:#7A5A48; --starlight:#1B1F3A;
+  }
+  *{box-sizing:border-box;margin:0}
+  body{font-family:'Pixelify Sans',monospace;background:var(--paper);color:var(--ink);
+       min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .card{width:100%;max-width:560px;background:var(--paper-light);border:4px solid var(--ink);
+        box-shadow:8px 8px 0 var(--ink);padding:22px 22px 18px}
+  .brand{font-size:14px;color:var(--cocoa);letter-spacing:.5px;margin-bottom:10px}
+  h1{font-size:28px;line-height:1.15;font-weight:700;margin-bottom:6px}
+  .sub{font-size:16px;line-height:1.4;color:var(--cocoa);margin-bottom:14px}
+  .scene{border:4px solid var(--ink);background:var(--paper);position:relative}
+  .scene svg{display:block;width:100%;height:auto;image-rendering:pixelated;shape-rendering:crispEdges}
+  .tag{position:absolute;font-size:13px;background:var(--butter);border:3px solid var(--ink);
+       padding:1px 6px;box-shadow:3px 3px 0 var(--ink);transform:translate(-50%,0);white-space:nowrap}
+  .tag::after{content:"";position:absolute;left:50%;top:-13px;margin-left:-5px;border:5px solid transparent;border-bottom-color:var(--ink)}
+  .letter{display:flex;gap:12px;align-items:center;margin:14px 0;padding:10px 12px;border:3px solid var(--ink);
+          background:var(--paper);cursor:pointer;width:100%;text-align:left;font:inherit;color:inherit}
+  .env{flex:0 0 46px;height:32px;background:var(--paper-light);border:3px solid var(--ink);position:relative}
+  .env::before{content:"";position:absolute;inset:0;background:
+     linear-gradient(to bottom right,transparent 48%,var(--ink) 48% 56%,transparent 56%) left/50% 100% no-repeat,
+     linear-gradient(to bottom left,transparent 48%,var(--ink) 48% 56%,transparent 56%) right/50% 100% no-repeat}
+  .seal{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-4px 0 0 -6px;background:var(--terracotta);border:2px solid var(--ink)}
+  .letter b{display:block;font-size:16px}
+  .letter span{font-size:14px;color:var(--cocoa)}
+  .letter.wiggle{animation:wiggle .35s steps(4)}
+  @keyframes wiggle{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+  .opened{display:none;margin:14px 0;padding:14px;border:3px solid var(--ink);background:var(--paper);font-size:17px;line-height:1.45}
+  .opened small{display:block;color:var(--cocoa);font-size:13px;margin-bottom:6px}
+  .cta{display:block;width:100%;font:inherit;font-size:22px;font-weight:700;padding:12px;background:var(--terracotta);
+       color:var(--paper-light);border:4px solid var(--ink);box-shadow:5px 5px 0 var(--ink);cursor:pointer}
+  .cta:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--ink)}
+  .alt{display:block;text-align:center;margin-top:12px;font-size:15px;color:var(--ink)}
+  .alt a{color:var(--ink)}
+  .fine{margin-top:14px;padding-top:10px;border-top:3px dashed var(--cocoa);font-size:13px;line-height:1.45;color:var(--cocoa)}
+  .chip{position:fixed;right:12px;bottom:12px;font-size:13px;background:var(--starlight);color:var(--paper-light);
+        border:3px solid var(--ink);padding:6px 10px;display:none}
+  .state{font-size:17px;line-height:1.45;padding:12px;border:3px solid var(--ink);background:var(--paper);margin-top:14px}
+  .flame{animation:flick .6s steps(2) infinite}
+  @keyframes flick{50%{transform:translateY(-1px)}}
+  .bob{animation:bob .5s steps(2) 2}
+  @keyframes bob{50%{transform:translateY(-2px)}}
+  .hidden{display:none!important}
+  /* ?og=1 → the 1200×630 link-preview card, for a screenshot */
+  body.og{padding:0;background:var(--paper)}
+  body.og .card{width:1200px;max-width:none;height:630px;display:grid;grid-template-columns:1fr 1.15fr;gap:36px;
+               align-items:center;padding:48px;box-shadow:none;border-width:8px}
+  body.og h1{font-size:62px}
+  body.og .sub{font-size:28px}
+  body.og .letter,body.og .cta,body.og .alt,body.og .fine,body.og .tag{display:none}
+</style>
+</head>
+<body>
+<main class="card" id="card">
+  <div>
+    <div class="brand">soultied.app</div>
+    <h1 id="title">Aanya made a place for you two.</h1>
+    <p class="sub" id="sub">Soultied is a little shared home for two people who live apart: one room, one couch, a few small things to do together each day.</p>
+  </div>
+
+  <div class="scene" id="scene">
+    <svg id="svg" viewBox="0 0 128 80" xmlns="http://www.w3.org/2000/svg" aria-label="A pixel living room with two characters on a couch"></svg>
+    <div class="tag" id="youTag" style="left:50.5%;top:73%">this is you</div>
+  </div>
+
+  <div id="valid">
+    <button class="letter" id="letter" aria-describedby="letterHint">
+      <div class="env"><div class="seal"></div></div>
+      <div><b>A letter from Aanya</b><span id="letterHint">It opens when you sit down.</span></div>
+    </button>
+    <div class="opened" id="opened" aria-live="polite">
+      <small>From Aanya · opened just now</small>
+      <span id="letterText"></span>
+    </div>
+    <button class="cta" id="seat">Take your seat</button>
+    <div class="alt" id="alt">Not tonight? <a id="movieLink" href="#">Start a movie night instead</a>. No account needed.</div>
+  </div>
+
+  <div class="state hidden" id="invalid" role="status"></div>
+
+  <p class="fine" id="fine">Aanya sent you this link. Soultied won't message you unless you say yes. The link works once and expires in 7 days.</p>
+</main>
+<div class="chip" id="chip"></div>
+
+<script>
+// ── Demo config. In production this comes from the server, looked up by the invite token. ──
+const CONFIG = {
+  inviter: 'Aanya', partner: 'Rohan',
+  inviterCity: 'Delhi',  inviterTz: 'Asia/Kolkata',     // from "Set the Room Window"
+  partnerCity: 'London', partnerTz: 'Europe/London',
+  letter: "I made us a little room so it feels like the same couch. Sit with me? The fire only grows when we both show up.",
+  place_id: 'plc_aanya', partner_user_id: 'usr_rohan',
+  // Optional: your n8n events webhook, e.g. 'http://localhost:5678/webhook/soultied-events'.
+  // When set, "Take your seat" fires a real partner_joined event, and the state table row flips live on camera.
+  webhook: '',
+};
+
+// ── The invite token. Opaque and single-use; never a name or the place_id. ──
+// Demo states: ?invite=used-demo · ?invite=expired-demo · anything else (or none) = valid.
+const params = new URLSearchParams(location.search);
+const token = params.get('invite') || 'demo';
+const demoMode = params.has('demo');
+if (params.has('og')) document.body.classList.add('og');
+
+const C = { k:'#2B1E1C', p:'#F4E8D0', l:'#FFF8EA', t:'#B8674F', s:'#8A9A72', b:'#E2B359', c:'#7A5A48', n:'#1B1F3A',
+            T:'#8E4B39', f:'#E8B48F', F:'#C98A64', w:'#B9C4A3' };
+const svg = document.getElementById('svg');
+const NS = 'http://www.w3.org/2000/svg';
+function rect(x, y, w, h, fill, parent = svg) { const r = document.createElementNS(NS, 'rect');
+  Object.entries({ x, y, width: w, height: h, fill }).forEach(([k, v]) => r.setAttribute(k, v)); parent.appendChild(r); return r; }
+function group(id) { const g = document.createElementNS(NS, 'g'); if (id) g.id = id; svg.appendChild(g); return g; }
+function sprite(rows, x, y, parent) { rows.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') rect(x + i, y + j, 1, 1, C[ch], parent); })); }
+
+// Placeholder pixel characters. Swap in the starter-pack sprites for the final video.
+const AANYA = ['..cccc..','.cccccc.','ccffffcc','cfkffkfc','cffffffc','c.fFFf.c','..tttt..','.tttttt.','ftttttft','..nnnn..','..n..n..','..k..k..'];
+const ROHAN = ['..kkkk..','.kkkkkk.','.kffffk.','.fkffkf.','.ffffff.','..fFFf..','..ssss..','.ssssss.','fssssssf','..cccc..','..c..c..','..k..k..'];
+const CAT   = ['k...k.','kk.kk.','ssssss','skssks','ssssss','.s..s.'];
+
+function hourIn(tz) { const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date());
+  return +p.find(x => x.type === 'hour').value + +p.find(x => x.type === 'minute').value / 60; }
+function timeIn(tz) { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()); }
+
+function sky(x, y, w, h, tz) {
+  const hr = hourIn(tz);
+  const night = hr < 5.5 || hr >= 20, dusk = (hr >= 17.5 && hr < 20) || (hr >= 5.5 && hr < 7.5);
+  if (night) {
+    rect(x, y, w, h, C.n);
+    [[3,3],[9,6],[15,2],[18,9],[6,12],[13,14],[19,16]].forEach(([a, b]) => a < w && b < h && rect(x + a, y + b, 1, 1, C.l));
+    const mx = x + w - 8, my = y + 3; rect(mx + 1, my, 3, 1, C.p); rect(mx, my + 1, 5, 3, C.p); rect(mx + 1, my + 4, 3, 1, C.p); rect(mx + 2, my + 1, 3, 2, C.n); // crescent moon
+  } else if (dusk) {
+    rect(x, y, w, h, C.t); rect(x, y + h * .55, w, h * .45, C.b); rect(x + w/2 - 3, y + h * .55 - 3, 6, 3, C.b);
+  } else {
+    rect(x, y, w, h, C.w); rect(x + w - 8, y + 3, 5, 5, C.b); rect(x + 3, y + 12, 8, 2, C.l); rect(x + 5, y + 11, 4, 1, C.l);
+  }
+}
+function label(x, y, text) { const t = document.createElementNS(NS, 'text');
+  t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('font-family', 'Pixelify Sans'); t.setAttribute('font-size', '3.2');
+  t.setAttribute('text-anchor', 'middle'); t.setAttribute('fill', C.l); t.textContent = text; svg.appendChild(t); }
+
+function drawRoom() {
+  svg.innerHTML = '';
+  rect(0, 0, 128, 62, C.l);                          // wall
+  for (let x = 0; x < 128; x += 8) rect(x, 0, 1, 62, C.p); // wallpaper stripes
+  rect(0, 62, 128, 18, C.c);                          // floor
+  for (let x = 0; x < 128; x += 16) rect(x, 62, 1, 18, C.T);
+  // The room window: two skies, one per city ("Set the Room Window")
+  rect(16, 6, 56, 31, C.k);
+  sky(18, 8, 25, 24, CONFIG.inviterTz); sky(45, 8, 25, 24, CONFIG.partnerTz);
+  rect(43, 8, 2, 24, C.k);
+  label(30.5, 35.6, `${CONFIG.inviterCity} ${timeIn(CONFIG.inviterTz)}`);
+  label(57.5, 35.6, `${CONFIG.partnerCity} ${timeIn(CONFIG.partnerTz)}`);
+  // Fireplace
+  rect(92, 32, 28, 30, C.t); rect(90, 30, 32, 4, C.k);
+  for (let y = 36; y < 62; y += 4) rect(92, y, 28, 1, C.T);
+  rect(98, 44, 16, 18, C.k); rect(100, 58, 12, 3, C.c);
+  const fire = group('fire'); fire.setAttribute('class', 'flame hidden');
+  rect(103, 52, 6, 6, C.t, fire); rect(104, 49, 4, 4, C.b, fire); rect(105, 47, 2, 2, C.l, fire);
+  // Rug + couch
+  rect(30, 68, 56, 6, C.b); rect(32, 69, 52, 4, C.t);
+  rect(30, 44, 52, 10, C.T); rect(28, 50, 56, 10, C.t); rect(26, 48, 5, 14, C.T); rect(81, 48, 5, 14, C.T);
+  rect(30, 60, 2, 3, C.k); rect(80, 60, 2, 3, C.k);
+  // Aanya, and Rohan's character, already made for him
+  sprite(AANYA, 40, 42, group('aanya'));
+  sprite(ROHAN, 60, 42, group('rohan'));
+  // The pet you raise together, asleep until you both arrive
+  sprite(CAT, 92, 66, group('cat'));
+}
+
+function showState(html) {
+  document.getElementById('valid').classList.add('hidden');
+  document.getElementById('youTag').classList.add('hidden');
+  const el = document.getElementById('invalid'); el.innerHTML = html; el.classList.remove('hidden');
+}
+
+function chip(text) { if (!demoMode) return; const c = document.getElementById('chip'); c.textContent = text; c.style.display = 'block'; }
+
+async function takeSeat() {
+  document.getElementById('seat').disabled = true;
+  document.getElementById('fire').classList.remove('hidden');
+  document.getElementById('rohan').setAttribute('class', 'bob');
+  document.getElementById('youTag').classList.add('hidden');
+  document.getElementById('letter').classList.add('hidden');
+  document.getElementById('letterText').textContent = CONFIG.letter;
+  document.getElementById('opened').style.display = 'block';
+  document.getElementById('alt').classList.add('hidden');
+  document.getElementById('title').textContent = "You're both here.";
+  document.getElementById('sub').textContent =
+    `The fire grows with every day you both show up. ${CONFIG.inviter} will see you've arrived.`;
+  document.getElementById('seat').textContent = 'Answer today\'s letter together';
+  document.getElementById('fine').textContent = 'Next: make your account so your seat stays yours. One of you can try Plus later; one of you pays, you both get it.';
+
+  if (CONFIG.webhook) {
+    try {
+      const now = new Date().toISOString();
+      const r = await fetch(CONFIG.webhook, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event: 'partner_joined', at: now, sim_now: now, place_id: CONFIG.place_id,
+                               user_id: CONFIG.partner_user_id, invite_token: token, source: 'invite_page' }) });
+      chip(r.ok ? '✓ partner_joined sent to n8n' : `n8n replied ${r.status}`);
+    } catch (e) { chip('Could not reach n8n (is the webhook running?)'); }
+  } else chip('demo: partner_joined (no webhook set)');
+}
+
+drawRoom();
+if (token === 'used-demo') {
+  showState(`This invite has already been used. If this is your place, <a href="#">sign in to Soultied</a> and you'll find the room where you left it.`);
+} else if (token === 'expired-demo') {
+  showState(`This invite has expired. Ask ${CONFIG.inviter} to send a fresh one; it only takes a tap.`);
+} else {
+  document.getElementById('letter').addEventListener('click', e => {
+    const el = e.currentTarget; el.classList.remove('wiggle'); void el.offsetWidth; el.classList.add('wiggle'); });
+  document.getElementById('seat').addEventListener('click', takeSeat, { once: true });
+  document.getElementById('movieLink').href = `https://soultied.app/watch?invite=${encodeURIComponent(token)}`;
+}
+setInterval(drawRoomKeepState, 60000);
+function drawRoomKeepState() { const lit = !document.getElementById('fire').classList.contains('hidden');
+  drawRoom(); if (lit) document.getElementById('fire').classList.remove('hidden'); }
+</script>
+</body>
+</html>

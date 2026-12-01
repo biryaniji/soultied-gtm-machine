@@ -1,0 +1,778 @@
+{
+  "name": "Soultied · Poller",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "soultied-tick",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        128
+      ],
+      "id": "1838c0d8-b506-42c2-a29d-1c96ad2085d4",
+      "name": "Tick"
+    },
+    {
+      "parameters": {
+        "url": "https://YOUR-PROJECT.supabase.co/rest/v1/places?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        128
+      ],
+      "id": "c7e6b809-f3a2-492f-83dd-db14ea02e5fd",
+      "name": "Get places"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────────────────────\n// DUE FILTER — n8n Code node (\"Run Once for All Items\")\n// Sits right after \"Get places\" (all rows of the Supabase places table).\n//\n// Picks rows that need work now:\n//   · waiting places whose next_nudge_at has passed (and nothing pending)\n//   · approved-but-held drafts whose send_after has passed\n// Compares real Dates, never raw strings from the database.\n//\n// `now` comes from the tick webhook (sim clock) in the demo, or the real\n// clock in production. Rename TICK_NODE to match your webhook node.\n// ─────────────────────────────────────────────────────────────\nconst TICK_NODE = 'Tick';\nlet now;\ntry { now = new Date($(TICK_NODE).first().json.body.sim_now); } catch (e) { now = new Date(); }\nif (isNaN(now)) now = new Date();\n\nconst due = [];\nfor (const item of $input.all()) {\n  const r = item.json;\n  const t = s => (s ? new Date(s) : null);\n  const held = r.approved_step && t(r.send_after) && t(r.send_after) <= now;\n  const nudge = r.seat_status === 'waiting' && !r.pending_step && !r.approved_step\n    && t(r.next_nudge_at) && t(r.next_nudge_at) <= now;\n  if (held || nudge) due.push({ json: { ...r, now: now.toISOString(), due_kind: held ? 'held' : 'nudge' } });\n}\nreturn due;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        128
+      ],
+      "id": "dbc5729d-b952-478b-b99f-5fa1e55a3ef5",
+      "name": "Due filter"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        672,
+        128
+      ],
+      "id": "4e2fd11e-60a8-4f0a-886b-34816ea82fe0",
+      "name": "One at a time"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────────────────────\n// GOLDEN HOUR — n8n Code node (\"Run Once for All Items\", JavaScript)\n//\n// Input:  one item per place whose nudge is due. Needs:\n//   now (ISO, from the tick / $now), inviter_tz, partner_tz (may be empty)\n// Output: same item + send_at, golden_tier, golden_reason, send_now\n//\n// Nudges only ever go to the INVITER (the partner hasn't consented to\n// anything yet). We pick a moment when the inviter is awake AND the\n// partner is likely free to open the link, so the re-send lands well.\n//\n// Tiers (first match wins, searched in 15-min steps up to 48h ahead):\n//   1  inviter awake (08–22) + partner's evening (18–22)\n//   2  both awake + partner's late afternoon onward (16–23)\n//   3  both awake\n// The inviter window ends at 22:00, an hour before quiet hours, so the\n// founder has time to approve before 23:00.\n//\n// Once a slot is picked, store it on the row (golden_slot, golden_tier).\n// When the poller comes back at or just after that slot, we honour it\n// instead of searching again (the poller runs every 15 min, so it will\n// rarely land on the exact minute).\n//   F  partner city unknown → inviter's own evening (19–21:30)\n//   X  nothing found → inviter awake, next possible slot\n// ─────────────────────────────────────────────────────────────\n\nconst STEP_MIN = 15;\nconst HORIZON_H = 48;\nconst HONOUR_SLOT_MIN = 90; // how late the poller may arrive and still use the slot\n\nfunction localHM(date, tz) {\n  const parts = new Intl.DateTimeFormat('en-GB', {\n    timeZone: tz, hour: 'numeric', minute: 'numeric', hourCycle: 'h23',\n  }).formatToParts(date);\n  const h = Number(parts.find(p => p.type === 'hour').value);\n  const m = Number(parts.find(p => p.type === 'minute').value);\n  return h + m / 60;\n}\nconst within = (x, a, b) => x >= a && x < b;\nconst fmt = (date, tz) => new Intl.DateTimeFormat('en-GB', {\n  timeZone: tz || 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',\n}).format(date);\n\nfunction findSlot(now, inviterTz, partnerTz) {\n  const tiers = partnerTz\n    ? [\n        ['1', (i, p) => within(i, 8, 22) && within(p, 18, 22)],\n        ['2', (i, p) => within(i, 8, 22) && within(p, 16, 23)],\n        ['3', (i, p) => within(i, 8, 22) && within(p, 8, 23)],\n      ]\n    : [['F', (i) => within(i, 19, 21.5)]];\n\n  // Tier 1 is only worth it if it arrives within ~12h; otherwise take a\n  // good-enough slot sooner instead of waiting a whole day.\n  const maxWaitMin = { '1': 12 * 60, '2': 24 * 60, '3': HORIZON_H * 60, F: 24 * 60 };\n\n  for (const [tier, ok] of tiers) {\n    for (let m = 0; m <= maxWaitMin[tier]; m += STEP_MIN) {\n      const t = new Date(now.getTime() + m * 60000);\n      const i = localHM(t, inviterTz);\n      const p = partnerTz ? localHM(t, partnerTz) : null;\n      if (ok(i, p)) return { t, tier };\n    }\n  }\n  for (let m = 0; m <= HORIZON_H * 60; m += STEP_MIN) {\n    const t = new Date(now.getTime() + m * 60000);\n    if (within(localHM(t, inviterTz), 8, 22)) return { t, tier: 'X' };\n  }\n  return { t: now, tier: 'X' };\n}\n\nconst out = [];\nfor (const item of $input.all()) {\n  const j = item.json;\n  const now = new Date(j.now || Date.now());\n  const inviterTz = j.inviter_tz || 'UTC';\n  const partnerTz = j.partner_tz || '';\n  let t, tier;\n  const saved = j.golden_slot ? new Date(j.golden_slot) : null;\n  const late = saved ? (now - saved) / 60000 : null;\n  if (saved && late >= 0 && late <= HONOUR_SLOT_MIN && within(localHM(now, inviterTz), 8, 23)) {\n    t = now; tier = j.golden_tier || '3';          // we're at the slot picked earlier\n  } else {\n    ({ t, tier } = findSlot(now, inviterTz, partnerTz));\n  }\n  const who = j.partner_nickname || 'your person';\n\n  const reason = {\n    '1': () => `Both awake; it's evening for ${who} (${fmt(t, partnerTz)} their time)`,\n    '2': () => `Both awake; ${who}'s day is winding down (${fmt(t, partnerTz)} their time)`,\n    '3': () => `Both awake (${fmt(t, inviterTz)} / ${fmt(t, partnerTz)})`,\n    F: () => `${who}'s city unknown; using the inviter's evening (${fmt(t, inviterTz)})`,\n    X: () => `Fallback: next time the inviter is awake (${fmt(t, inviterTz)})`,\n  }[tier]();\n\n  out.push({\n    json: {\n      ...j,\n      send_at: t.toISOString(),\n      send_now: t.getTime() - now.getTime() < STEP_MIN * 60000,\n      // write these two back to the row when send_now is false\n      golden_slot: t.toISOString(),\n      golden_tier: tier,\n      golden_reason: reason,\n    },\n  });\n}\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        128
+      ],
+      "id": "6fbc99b9-c1b8-40a8-a626-cb2b4b9efa9a",
+      "name": "Golden hour"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────────────────────\n// NUDGE DRAFT — n8n Code node (\"Run Once for All Items\", JavaScript)\n//\n// Builds the message for the INVITER from approved templates.\n// Templates are the default; an optional LLM step may rewrite them,\n// and everything still goes through the Safety Gate afterwards.\n//\n// Step ladder (counted from invite_shared):\n//   1 @24h  re-send the link at the golden hour\n//   2 @48h  leave something on the wall so the room isn't empty\n//   3 @72h  the easiest way in: a movie night, no account needed\n//   after 3 → stop. No step 4, ever.\n//\n// Demo fault injection: if the item carries `force_draft`, that text is\n// used instead, so the video can show the gate rejecting bad copy.\n// ─────────────────────────────────────────────────────────────\n\nconst BASE = 'https://soultied.app';\n\nfunction pickChannel(consent) {\n  if (consent && consent.email === true) return 'email';\n  if (consent && consent.push === true) return 'push';\n  return null; // no consent → the gate will block it\n}\n\nfunction template(step, tier, who, token) {\n  const link = `${BASE}/i/${token}`;\n  if (step === 1) {\n    if (tier === '1') return `It's evening for ${who} right now. A good moment to send them the link to your place again: ${link}`;\n    if (tier === '2') return `${who}'s day is winding down. A good moment to send them the link to your place again: ${link}`;\n    return `Your place is ready for two. If ${who} hasn't seen the link yet, now's a nice time to send it again: ${link}`;\n  }\n  if (step === 2) {\n    return `Your room is a little quiet. Leave a note on the wall, so there's something waiting when ${who} sits down.`;\n  }\n  if (step === 3) {\n    return `No rush. If it's easier, start a movie night instead. ${who} can join from this link without an account, and take their seat after: ${BASE}/watch?invite=${token}`;\n  }\n  return null;\n}\n\nconst out = [];\nfor (const item of $input.all()) {\n  const j = item.json;\n  const step = Number(j.nudges_sent || 0) + 1;\n  const who = j.partner_nickname || 'your person';\n  const consent = typeof j.consent === 'string' ? JSON.parse(j.consent) : (j.consent || {\n    email: String(j.consent_email) === 'true',\n    push: String(j.consent_push) === 'true',\n  });\n\n  const text = j.force_draft || template(step, j.golden_tier, who, j.invite_token);\n\n  out.push({\n    json: {\n      ...j,\n      consent,\n      draft_step: step,\n      draft_text: text,\n      draft_channel: pickChannel(consent),\n      draft_recipient_user_id: j.inviter_user_id,\n      draft_source: j.force_draft ? 'fault_injection' : 'template',\n    },\n  });\n}\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        128
+      ],
+      "id": "a2ea671c-1ecc-4597-8a5d-cc44dc9090ab",
+      "name": "draft"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────────────────────\n// SAFETY GATE (hard rules) — n8n Code node (\"Run Once for All Items\")\n//\n// Deterministic rules that run BEFORE the AI brand check and BEFORE a\n// person sees anything. No AI here on purpose: these must never be\n// \"probably fine\".\n//\n// Output adds: gate_pass (bool), gate_reasons (blocked rules),\n//              gate_checks (every rule with pass/fail, for the demo log)\n// Route with an IF node on gate_pass.\n// ─────────────────────────────────────────────────────────────\n\nconst RULES = {\n  maxNudges: 3,\n  minGapHours: 20,\n  quietStart: 23, // recipient local time\n  quietEnd: 8,\n  maxLength: 320,\n  allowedDomains: ['soultied.app'],\n};\n\n// [pattern, label] — brand voice rules from the case's starter pack\nconst BANNED = [\n  [/revolution(is|iz)e|revolutionary/i, 'No hype words (\"revolutionise\")'],\n  [/\\bunlock/i, 'No \"unlock\"'],\n  [/\\bpremium\\b/i, 'Say \"Plus\", not \"premium\"'],\n  [/\\bengagement\\b/i, 'No jargon (\"engagement\")'],\n  [/game[- ]?changer|next[- ]level|supercharge/i, 'No hype phrases'],\n  [/!{2,}/, 'No \"!!\"'],\n  [/\\b(act now|last chance|hurry|limited time|don'?t miss)\\b/i, 'No pressure tactics'],\n  [/\\b(don'?t (leave|let)\\b|abandon|ignor(e|ing)|left (them|him|her) waiting|lonely)/i, 'No guilt-tripping the partner'],\n  [/\\b(sex|sexy|nude|naked|horny|nsfw)\\b/i, 'Nothing explicit'],\n];\n\nfunction localHour(date, tz) {\n  const h = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' })\n    .formatToParts(date).find(p => p.type === 'hour').value;\n  return Number(h);\n}\n\nfunction check(j) {\n  const now = new Date(j.now || Date.now());\n  const text = String(j.draft_text || '');\n  const checks = [];\n  const add = (rule, ok, detail = '') => checks.push({ rule, ok, detail });\n\n  // ── People & consent ──\n  add('Recipient is the inviter, never the partner',\n    j.draft_recipient_user_id && j.draft_recipient_user_id === j.inviter_user_id,\n    `to=${j.draft_recipient_user_id}`);\n  add('Inviter consented to this channel', !!j.draft_channel,\n    j.draft_channel ? `channel=${j.draft_channel}` : 'no consented channel (email=false, push=false)');\n\n  // ── State ──\n  add('Place is still waiting for its second seat', j.seat_status === 'waiting', `seat_status=${j.seat_status}`);\n  add(`At most ${RULES.maxNudges} nudges per place`, Number(j.nudges_sent || 0) < RULES.maxNudges,\n    `already sent=${j.nudges_sent || 0}`);\n  if (j.last_nudge_at) {\n    const gapH = (now - new Date(j.last_nudge_at)) / 3.6e6;\n    add(`At least ${RULES.minGapHours}h since the last nudge`, gapH >= RULES.minGapHours, `${gapH.toFixed(1)}h`);\n  }\n  if (j.invite_expires_at) {\n    add('Invite link has not expired', now < new Date(j.invite_expires_at), `expires ${j.invite_expires_at}`);\n  }\n\n  // ── Timing ──\n  const h = localHour(now, j.inviter_tz || 'UTC');\n  add('Not in quiet hours (23:00–08:00 recipient time)', !(h >= RULES.quietStart || h < RULES.quietEnd),\n    `recipient local hour=${h}`);\n\n  // ── Copy ──\n  add('Message is not empty', text.trim().length > 0);\n  add(`Under ${RULES.maxLength} characters`, text.length <= RULES.maxLength, `${text.length} chars`);\n  for (const [re, label] of BANNED) {\n    const m = text.match(re);\n    add(`Brand: ${label}`, !m, m ? `found \"${m[0]}\"` : '');\n  }\n  const mentionsStitches = /stitch/i.test(text);\n  add('Brand: \"stitches\" explained if used',\n    !mentionsStitches || /(little currency|decorat)/i.test(text));\n  const mentionsAfterDark = /after dark/i.test(text);\n  add('Brand: \"After dark\" explained if used', !mentionsAfterDark || /flirt/i.test(text));\n  const domains = [...text.matchAll(/https?:\\/\\/([^\\/\\s?]+)/gi)].map(m => m[1].toLowerCase());\n  const bad = domains.filter(d => !RULES.allowedDomains.some(a => d === a || d.endsWith('.' + a)));\n  add('Links only to soultied.app', bad.length === 0, bad.join(', '));\n\n  const failed = checks.filter(c => !c.ok);\n  return {\n    gate_pass: failed.length === 0,\n    gate_reasons: failed.map(c => c.detail ? `${c.rule} — ${c.detail}` : c.rule),\n    gate_checks: checks,\n    gate_summary: failed.length === 0\n      ? `PASS · ${checks.length}/${checks.length} rules`\n      : `BLOCKED · ${failed.length} rule(s): ${failed.map(c => c.rule).join('; ')}`,\n  };\n}\n\nreturn $input.all().map(item => ({ json: { ...item.json, ...check(item.json) } }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        128
+      ],
+      "id": "9890a4c8-9dcd-47b3-bf22-e5d806198c27",
+      "name": "Safety gate"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────────────────────\n// B8 · DECIDE — Code node, mode \"Run Once for All Items\"\n// After B7 Safety gate. Picks what happens to this place on this tick:\n//   route 'held'  → approved earlier but held for quiet hours → go to B15\n//   route 'save'  → nothing to send now (wait for golden hour, or blocked)\n//   route 'brand' → passed every hard rule → \"Claim\" (saves pending_step) → AI brand check\n// `row` goes to \"Save row\" / \"Claim\"; `log` goes to \"Write log\".\n// Claiming BEFORE the AI call means the next tick can't draft the same place twice.\n// ─────────────────────────────────────────────────────────────\nconst H = 3.6e6;\nconst iso = ms => new Date(ms).toISOString();\nfunction nextStepAt(r, sent, lastNudgeAt) {\n  const step = sent + 1;\n  if (step > 3) return '';\n  const byLadder = new Date(r.invite_shared_at).getTime() + 24 * step * H;\n  const byGap = lastNudgeAt ? new Date(lastNudgeAt).getTime() + 20 * H : 0;\n  return iso(Math.max(byLadder, byGap));\n}\n\nconst j = $input.first().json;\nconst now = j.now;\nconst step = Number(j.draft_step || Number(j.nudges_sent || 0) + 1);\nlet route, row = { place_id: j.place_id, updated_at: now }, log = null;\n\nif (j.due_kind === 'held') {\n  route = 'held';\n} else if (!j.send_now) {\n  route = 'save';\n  Object.assign(row, { next_nudge_at: j.send_at, golden_slot: j.golden_slot, golden_tier: j.golden_tier });\n  log = { outcome: 'moved_to_golden_hour', detail: `step ${step} → ${j.golden_reason}` };\n} else if (!j.gate_pass) {\n  route = 'save';\n  const reasons = (j.gate_reasons || []).join(' | ');\n  if (/consent/i.test(reasons)) {\n    Object.assign(row, { seat_status: 'no_consent', next_nudge_at: '', last_block: reasons });\n    log = { outcome: 'blocked_no_consent', detail: `${reasons}. Sequence stopped; nothing will ever be sent.` };\n  } else {\n    // This step is used up; the next one goes back through the gate.\n    Object.assign(row, {\n      nudges_sent: String(step), force_draft: '', golden_slot: '', last_block: reasons,\n      next_nudge_at: step >= 3 ? '' : nextStepAt(j, step, j.last_nudge_at),\n    });\n    if (step >= 3) row.seat_status = 'stopped';\n    log = { outcome: 'blocked_by_gate', detail: `${j.gate_summary} → ${reasons}` };\n  }\n} else {\n  route = 'brand';\n  row.pending_step = String(step); // the claim\n}\n\nif (log) log = { at: now, place_id: j.place_id, step: String(step), ...log };\nreturn [{ json: { ...j, route, row, log } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        128
+      ],
+      "id": "a714eb11-b444-4167-abc1-c8a40957135e",
+      "name": "Decide"
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ { save: 0, brand: 1, held: 2 }[$json.route] }}"
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1792,
+        112
+      ],
+      "id": "fb1a02d3-afc5-44f4-bc11-2cb53620ec68",
+      "name": "Route"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://YOUR-PROJECT.supabase.co/rest/v1/places?place_id=eq.{{ $json.row.place_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.row) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2016,
+        -144
+      ],
+      "id": "e8062b25-1c7d-4829-a577-074abe5b5560",
+      "name": "Save row"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT.supabase.co/rest/v1/log",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.log) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2016,
+        48
+      ],
+      "id": "efca2b70-5a67-4b38-84b7-cc24d5591bea",
+      "name": "Write log"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://YOUR-PROJECT.supabase.co/rest/v1/places?place_id=eq.{{ $json.row.place_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.row) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2016,
+        576
+      ],
+      "id": "c2585a42-7645-40b2-87da-72ad8bea50fd",
+      "name": "Claim"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Step {{ $('Decide').first().json.draft_step }} of 3. Partner's nickname: {{ $('Decide').first().json.partner_nickname }}.\nMessage:\n\"\"\"{{ $('Decide').first().json.draft_text }}\"\"\"",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You review short messages that Soultied sends to ONE person who has built a\nshared place and is waiting for their partner to join. Soultied is a cosy\npixel-art home for couples who live apart.\n\nSoultied's voice:\n- Cosy, warm, plain. Short sentences. Sounds like a friend, not a brand.\n- Clear about what a feature does. Soultied-only words (stitches, After dark,\n  the fire, Plus) are explained the first time.\n- Good examples: \"Make it feel like the same room.\" \"Rohan is missing you.\"\n  \"One of you pays, you both get it.\"\n- Never: hype (\"Revolutionise your relationship!\"), marketing jargon\n  (\"Unlock premium engagement features\"), pressure, guilt about the partner,\n  anything explicit, or claims the product can't back up.\n- It must respect that the partner has not said yes yet. Never imply the\n  partner is ignoring them, and never push the inviter to pressure them.\n\nScore the message 1–5 on each of: cosy, clear, no_hype, no_guilt,\nrespects_partner. Fail it if any score is below 4.\n\nReply with JSON only, no prose:\n{\"cosy\":n,\"clear\":n,\"no_hype\":n,\"no_guilt\":n,\"respects_partner\":n,\n \"verdict\":\"pass\"|\"fail\",\"why\":\"<one short sentence>\",\n \"suggested_fix\":\"<rewritten message, or empty if pass>\"}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        2240,
+        576
+      ],
+      "id": "dbd9acc6-14fd-46b5-8c55-c78f888700f4",
+      "name": "Brand check",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        2320,
+        816
+      ],
+      "id": "0855782a-5238-49ae-8221-c64f605e7651",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────────────────────\n// B11 · BRAND VERDICT — Code node, mode \"Run Once for All Items\"\n// After the LLM node (B10). Reads the model's JSON reply; the place's\n// details come from the \"Decide\" node. If the reply is missing or isn't\n// valid JSON, the draft FAILS (fail closed).\n//   route 'pending' → save the draft on the row, then ask the founder in Telegram\n//   route 'save'    → brand check failed: log it, this step is used up\n// Rename DECIDE_NODE if your node is called something else.\n// ─────────────────────────────────────────────────────────────\nconst DECIDE_NODE = 'Decide';\nconst H = 3.6e6;\nconst iso = ms => new Date(ms).toISOString();\nfunction nextStepAt(r, sent, lastNudgeAt) {\n  const step = sent + 1;\n  if (step > 3) return '';\n  const byLadder = new Date(r.invite_shared_at).getTime() + 24 * step * H;\n  const byGap = lastNudgeAt ? new Date(lastNudgeAt).getTime() + 20 * H : 0;\n  return iso(Math.max(byLadder, byGap));\n}\n\nconst ctx = $(DECIDE_NODE).first().json;\nconst raw = String($input.first().json.text ?? $input.first().json.output ?? '');\nlet v = null;\ntry { v = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch (e) { v = null; }\n\nconst pass = !!v && v.verdict === 'pass';\nconst step = ctx.draft_step;\nconst scores = v ? `cosy ${v.cosy} · clear ${v.clear} · no hype ${v.no_hype} · no guilt ${v.no_guilt} · respects partner ${v.respects_partner}` : 'no valid reply';\nlet route, row = { place_id: ctx.place_id, updated_at: ctx.now }, log;\n\nif (pass) {\n  route = 'pending';\n  Object.assign(row, {\n    pending_step: String(step), draft_step: String(step), draft_text: ctx.draft_text,\n    draft_channel: ctx.draft_channel, force_draft: '',\n  });\n  log = { outcome: 'queued_for_approval', detail: `${ctx.gate_summary} · brand ${scores}` };\n} else {\n  route = 'save';\n  Object.assign(row, {\n    pending_step: '', // release the claim\n    nudges_sent: String(step), force_draft: '', golden_slot: '',\n    last_block: v ? `brand check: ${v.why}` : 'brand check error (failed closed)',\n    next_nudge_at: step >= 3 ? '' : nextStepAt(ctx, step, ctx.last_nudge_at),\n  });\n  if (step >= 3) row.seat_status = 'stopped';\n  log = { outcome: v ? 'blocked_by_brand_check' : 'brand_check_error',\n          detail: v ? `${v.why} · suggestion for the founder: ${v.suggested_fix || '—'}` : raw.slice(0, 200) };\n}\n\nreturn [{\n  json: {\n    ...ctx, route, row,\n    log: { at: ctx.now, place_id: ctx.place_id, step: String(step), ...log },\n    // Ready-made Telegram text for the \"Ask founder\" node:\n    telegram_text:\n      `Step ${step} of 3 · ${ctx.place_id}\\nTo: the inviter (${ctx.draft_channel})\\n\\n` +\n      `\"${ctx.draft_text}\"\\n\\nWhen: ${ctx.golden_reason}\\nRules: ${ctx.gate_summary}\\nBrand: ${scores}`,\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        576
+      ],
+      "id": "93694b2c-15d3-4e13-adc4-5282b25db5f6",
+      "name": "Brand verdict"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0f8ed66a-d1de-4a30-ac1a-f2f231405691",
+              "leftValue": "={{ $json.route }}",
+              "rightValue": "pending",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2816,
+        480
+      ],
+      "id": "4452af1a-c8d4-4786-b31d-1ca8ee65f0d8",
+      "name": "Pass"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT.supabase.co/rest/v1/log",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.log) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2816,
+        672
+      ],
+      "id": "bef7935a-9b8a-4c8e-81cb-91d83fa657b1",
+      "name": "Write log 2"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://YOUR-PROJECT.supabase.co/rest/v1/places?place_id=eq.{{ $json.row.place_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.row) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3040,
+        576
+      ],
+      "id": "94a6dd0d-daf3-455e-a212-33009f5d0fe8",
+      "name": "Save row1"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://YOUR-PROJECT.supabase.co/rest/v1/places?place_id=eq.{{ $json.row.place_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.row) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3040,
+        384
+      ],
+      "id": "0212e73f-add3-4dfb-a9fd-506877256117",
+      "name": "Save pending"
+    },
+    {
+      "parameters": {
+        "url": "=https://YOUR-PROJECT.supabase.co/rest/v1/places?place_id=eq.{{ $('Decide').first().json.place_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3488,
+        224
+      ],
+      "id": "092f9ec6-7267-4993-8fd5-a61d8af35129",
+      "name": "Get fresh row"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────────────────────\n// B15 · AFTER APPROVAL — Code node, mode \"Run Once for All Items\"\n// Input: the place's row, FRESHLY re-read from Supabase (B14 \"Get fresh row\"),\n// or the held row coming straight from the Decide node's 'held' route.\n//\n// Before anything goes out it checks, on the fresh row:\n//   · the founder tapped Decline → skip this step\n//   · the partner joined while the draft waited → cancel\n//   · the place stopped / the step was already sent / the invite expired → cancel\n//   · it's quiet hours for the inviter → hold until 08:00 their time\n// Output: route ('save'), row, log, founder_reply (for the Telegram reply node)\n// ─────────────────────────────────────────────────────────────\nconst TICK_NODE = 'Tick';\nconst ASK_NODE = 'Ask founder';\nconst H = 3.6e6;\nconst iso = ms => new Date(ms).toISOString();\nfunction nextStepAt(r, sent, lastNudgeAt) {\n  const step = sent + 1;\n  if (step > 3) return '';\n  const byLadder = new Date(r.invite_shared_at).getTime() + 24 * step * H;\n  const byGap = lastNudgeAt ? new Date(lastNudgeAt).getTime() + 20 * H : 0;\n  return iso(Math.max(byLadder, byGap));\n}\n\nconst r = $input.first().json; // fresh row\nlet now;\ntry { now = new Date($(TICK_NODE).first().json.body.sim_now); } catch (e) { now = new Date(); }\nif (isNaN(now)) now = new Date();\nconst nowIso = now.toISOString();\n\n// Did the founder approve? (The held path never reached Telegram this run: it was approved earlier.)\nlet approved = true;\ntry {\n  const a = $(ASK_NODE).first().json;\n  // Telegram \"Send and Wait\" → a.data.approved · Wait-node link → a.query.approved\n  const q = a && a.query && a.query.approved;\n  approved = !((a && a.data && a.data.approved === false) || String(q) === 'false');\n} catch (e) { /* held path */ }\n\nconst step = Number(r.pending_step || r.approved_step || r.draft_step);\nconst sent = Number(r.nudges_sent || 0);\nconst who = r.partner_nickname || 'the partner';\nconst tz = r.inviter_tz || 'UTC';\nconst hourAt = t => Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' })\n  .formatToParts(t).find(p => p.type === 'hour').value);\n\nlet outcome, detail, row = { place_id: r.place_id, updated_at: nowIso };\nconst clearPending = { pending_step: '', approved_step: '', send_after: '' };\n\nif (!approved) {\n  outcome = 'declined';\n  detail = `Founder declined step ${step}. Skipping it.`;\n  Object.assign(row, clearPending, { nudges_sent: String(step), golden_slot: '',\n    next_nudge_at: step >= 3 ? '' : nextStepAt(r, step, r.last_nudge_at) });\n  if (step >= 3) row.seat_status = 'stopped';\n} else if (r.seat_status === 'seated') {\n  outcome = 'cancelled'; detail = `Cancelled: ${who} joined while this was waiting for approval.`;\n  Object.assign(row, clearPending);\n} else if (r.seat_status !== 'waiting') {\n  outcome = 'cancelled'; detail = `Cancelled: this place is now \"${r.seat_status}\".`;\n  Object.assign(row, clearPending);\n} else if (sent >= step) {\n  outcome = 'cancelled'; detail = `Cancelled: step ${step} was already sent.`;\n  Object.assign(row, clearPending);\n} else if (r.invite_expires_at && now >= new Date(r.invite_expires_at)) {\n  outcome = 'cancelled'; detail = 'Cancelled: the invite link has expired.';\n  Object.assign(row, clearPending, { seat_status: 'stopped', next_nudge_at: '' });\n} else if (hourAt(now) >= 23 || hourAt(now) < 8) {\n  let t = new Date(now);\n  while (hourAt(t) !== 8) t = new Date(t.getTime() + 15 * 60000);\n  outcome = 'held'; detail = `Approved. Holding until 08:00 their time (quiet hours).`;\n  Object.assign(row, { pending_step: '', approved_step: String(step), send_after: t.toISOString() });\n} else {\n  // ✉ This is where a real send node (email / push) goes. The demo logs it as SENT.\n  outcome = 'SENT'; detail = `Step ${step} to the inviter by ${r.draft_channel}: \"${r.draft_text}\"`;\n  Object.assign(row, clearPending, {\n    nudges_sent: String(step), last_nudge_at: nowIso, last_nudge_step: String(step), golden_slot: '', force_draft: '',\n    next_nudge_at: step >= 3 ? '' : nextStepAt(r, step, nowIso),\n  });\n  if (step >= 3) { row.seat_status = 'stopped'; detail += ' · ladder finished, stopping for good'; }\n}\n\nreturn [{\n  json: {\n    route: 'save', row,\n    log: { at: nowIso, place_id: r.place_id, step: String(step), outcome, detail },\n    founder_reply: `${outcome === 'SENT' ? '✉' : outcome === 'held' ? '⏸' : '✖'} ${r.place_id}: ${detail}`,\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3712,
+        272
+      ],
+      "id": "5eb12bae-e42b-43b4-bb76-40f899695b09",
+      "name": "After approval"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://YOUR-PROJECT.supabase.co/rest/v1/places?place_id=eq.{{ $json.row.place_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.row) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3936,
+        272
+      ],
+      "id": "6e16a9ce-6489-48f8-b154-3391f63c32ad",
+      "name": "Save row2"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT.supabase.co/rest/v1/log",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.log) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3936,
+        464
+      ],
+      "id": "59ec59da-f51b-4f16-943b-cd49660d4ec2",
+      "name": "Write log2"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.founder_reply.replace(/[_*`\\[\\]]/g, ' ') }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3936,
+        80
+      ],
+      "id": "609caf12-d701-4d87-8278-bed5371d23bc",
+      "name": "Tell founder"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $('Brand verdict').first().json.telegram_text.replace(/[_*`\\[\\]]/g,' ') }}\n\nApprove: {{ $execution.resumeUrl }}&approved=true\n\nDecline: {{ $execution.resumeUrl }}&approved=false",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3200,
+        320
+      ],
+      "id": "72cf12e7-b40e-431f-bbe8-279aeb50e6e4",
+      "name": "Notify founder"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3376,
+        432
+      ],
+      "id": "b91f2eac-d5a7-445d-aa95-5ef4b40f3043",
+      "name": "Ask founder"
+    }
+  ],
+  "connections": {
+    "Tick": {
+      "main": [
+        [
+          {
+            "node": "Get places",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get places": {
+      "main": [
+        [
+          {
+            "node": "Due filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Due filter": {
+      "main": [
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One at a time": {
+      "main": [
+        [
+          {
+            "node": "Golden hour",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Golden hour": {
+      "main": [
+        [
+          {
+            "node": "draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "draft": {
+      "main": [
+        [
+          {
+            "node": "Safety gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety gate": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Save row",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get fresh row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim": {
+      "main": [
+        [
+          {
+            "node": "Brand check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Brand check",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brand check": {
+      "main": [
+        [
+          {
+            "node": "Brand verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brand verdict": {
+      "main": [
+        [
+          {
+            "node": "Pass",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write log 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pass": {
+      "main": [
+        [
+          {
+            "node": "Save pending",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save row1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save pending": {
+      "main": [
+        [
+          {
+            "node": "Notify founder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get fresh row": {
+      "main": [
+        [
+          {
+            "node": "After approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After approval": {
+      "main": [
+        [
+          {
+            "node": "Tell founder",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save row2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write log2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify founder": {
+      "main": [
+        [
+          {
+            "node": "Ask founder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask founder": {
+      "main": [
+        [
+          {
+            "node": "Get fresh row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}
