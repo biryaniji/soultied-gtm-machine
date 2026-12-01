@@ -31,6 +31,32 @@ Test the logic without n8n: `node tests/check.js`
 
 ---
 
+# FIND listener (stage 1)
+
+A day's batch of public posts → hard rules (drops possible minors, crisis, break-ups, abuse or
+tracking, explicit, spam, duplicates, old posts; redacts contact details; never copies author names)
+→ one Gemini call that only **labels** intent → one Telegram digest with fixed starting replies that
+say who is writing. **Nothing is ever posted automatically.** If the AI fails, nothing is recommended.
+
+The demo uses made-up posts (`simulator/mock_posts.json`). A live collector and a daily schedule are not built.
+
+**Setup (with n8n and the Telegram and Gemini credentials from above; no Supabase needed):**
+1. Import `n8n/workflows/Soultied_Find.json` as a new workflow.
+2. `Google Gemini Chat Model`: pick your Gemini credential. `Send digest`: pick your Telegram credential and set your chat ID.
+3. Publish it.
+4. Send the batch (on Windows use `python`):
+   ```bash
+   python simulator/find.py --base http://127.0.0.1:5678/webhook
+   ```
+5. The digest arrives in Telegram. If it says AI sorting failed, open the `Sort intent` node's output.
+
+Without n8n: `node tests/check_find.js` (12 checks) and `node tests/offline_find.js`
+(prints a sample digest; the AI is replaced by a keyword stub there).
+
+Code: `n8n/workflow-C-find/` (C2 prefilter · C3 AI prompt · C4 digest).
+
+---
+
 # Soultied SEAT engine: the Same Moment Engine, stage 2
 
 Gets the second person into the room. Every nudge goes to the **inviter only**,
