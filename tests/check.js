@@ -8,7 +8,14 @@ let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) fails++; };
 
 // ── 1) Full scenario run ──
-const out = execSync('python3 simulator/simulate.py --dry-run | node tests/offline_run.js --table', { cwd: root })
+// On Windows, "python3" is often a Microsoft Store placeholder, and "py script.py" follows
+// the script's shebang back to it. So ask each candidate for the real interpreter path.
+const PY = [process.env.PYTHON, 'python3', 'python', 'py'].filter(Boolean).reduce((found, c) => {
+  if (found) return found;
+  try { return execSync(`"${c}" -c "import sys; print(sys.executable)"`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); }
+  catch (e) { return ''; } }, '');
+if (!PY) { console.error('No working Python found. Set PYTHON to its path.'); process.exit(1); }
+const out = execSync(`"${PY}" simulator/simulate.py --dry-run | node tests/offline_run.js --table`, { cwd: root })
   .toString().replace(/\x1b\[[0-9;]*m/g, '');
 const lines = out.split('\n');
 const has = (place, re) => lines.some(l => l.includes(place) && re.test(l));
