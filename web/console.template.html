@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soultied SEAT engine · Founder console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#2B1E1C;--paper:#F4E8D0;--light:#FFF8EA;--terra:#B8674F;--sage:#8A9A72;--butter:#E2B359;--cocoa:#7A5A48;--night:#1B1F3A;--red:#A8402F}
+*{box-sizing:border-box;margin:0}
+body{font-family:'Pixelify Sans',system-ui,monospace;background:var(--paper);color:var(--ink);padding:16px;font-size:15px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
+h1{font-size:24px}h1 small{font-size:13px;color:var(--cocoa);font-weight:400;display:block}
+.box{background:var(--light);border:3px solid var(--ink);box-shadow:5px 5px 0 var(--ink);padding:12px}
+.box h2{font-size:16px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+button,select{font:inherit;border:3px solid var(--ink);background:var(--light);color:var(--ink);padding:4px 10px;cursor:pointer}
+button:hover{background:var(--butter)}button:disabled{opacity:.4;cursor:default;background:var(--light)}
+button.pri{background:var(--terra);color:var(--light);font-weight:700}button.pri:hover{background:var(--cocoa)}
+button.ok{background:var(--sage)}button.no{background:#d9a89b}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tabs{display:flex;gap:6px}.tabs button.on{background:var(--ink);color:var(--light)}
+.clock{font-size:20px;font-weight:700;background:var(--night);color:var(--light);padding:4px 12px;border:3px solid var(--ink)}
+.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:16px}
+.place{border:3px solid var(--ink);background:var(--paper);padding:8px 10px;margin-bottom:8px}
+.place .top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.pill{font-size:12px;padding:1px 8px;border:2px solid var(--ink);background:var(--butter)}
+.pill.seated{background:var(--sage)}.pill.stopped,.pill.cancelled{background:#d9a89b}
+.meta{font-size:13px;color:var(--cocoa);margin-top:4px}
+.dots{display:inline-flex;gap:3px;vertical-align:middle}.dots i{width:12px;height:12px;border:2px solid var(--ink);background:var(--light)}.dots i.f{background:var(--terra)}
+.log{max-height:430px;overflow:auto;font-size:13px;line-height:1.35}
+.log div{padding:3px 0;border-bottom:1px dashed var(--cocoa)}
+.log .t{color:var(--cocoa)}.log b.g{color:#4a6b2a}.log b.r{color:var(--red)}.log b.y{color:#9a6a10}.log b.d{color:var(--cocoa)}.log b.c{color:var(--night)}
+.tg{background:#e7f0f7;border:3px solid var(--ink);padding:10px;margin-bottom:10px;font-size:14px;line-height:1.4}
+.tg .who{font-size:12px;color:var(--cocoa);margin-bottom:4px}
+.tg blockquote{border-left:4px solid var(--terra);padding-left:8px;margin:6px 0;white-space:pre-wrap}
+.empty{color:var(--cocoa);font-style:italic;font-size:14px}
+.checks label{font-size:14px;cursor:pointer}
+pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.45;background:var(--paper);border:3px solid var(--ink);padding:10px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px dashed var(--cocoa);padding:3px 6px;text-align:left;vertical-align:top}
+.hidden{display:none!important}
+input[type=range]{accent-color:var(--terra)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Soultied SEAT engine<small>Founder console · the real n8n code, running in your browser · all people are made up</small></h1>
+  <div class="tabs"><button id="tabE" class="on">SEAT engine</button><button id="tabF">FIND listener</button><a href="invite.html?demo=1"><button>Invite page ↗</button></a></div>
+</header>
+
+<section id="engine">
+  <div class="box" style="margin-bottom:16px">
+    <div class="bar">
+      <span class="clock" id="clock">—</span>
+      <select id="scenario"></select>
+      <button id="load" class="pri">Load scenario</button>
+      <button id="play" disabled>▶ Play</button>
+      <button id="step" disabled>Step +1 tick</button>
+      <label>speed <input type="range" id="speed" min="1" max="40" value="12"></label>
+      <span class="checks"><label><input type="checkbox" id="manual" checked> I approve drafts myself</label></span>
+    </div>
+    <div class="bar" style="margin-top:8px">
+      <span class="meta">Inject now:</span>
+      <select id="target"></select>
+      <button id="join">Partner joins</button>
+      <button id="badcopy">Force bad copy</button>
+      <span class="meta" id="progress"></span>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="col">
+      <div class="box"><h2>Places <span class="meta">Supabase <code>places</code></span></h2><div id="places"><p class="empty">Load a scenario to begin.</p></div></div>
+      <div class="box"><h2>Telegram · waiting for you</h2><div id="tg"><p class="empty">No drafts waiting.</p></div></div>
+    </div>
+    <div class="col">
+      <div class="box"><h2>Event log <span class="meta">Supabase <code>log</code></span></h2><div class="log" id="log"></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="find" class="hidden">
+  <div class="box">
+    <h2>FIND listener · stage 1</h2>
+    <p class="meta" style="margin-bottom:8px">Made-up public posts → hard rules → AI labels intent only → one digest. Nothing is posted automatically. Here the AI is a keyword stub; the real flow uses Gemini.</p>
+    <div class="bar"><button id="runFind" class="pri">Run today's batch</button><span class="meta" id="findStat"></span></div>
+    <div class="grid" style="margin-top:12px"><div><h2>Telegram digest</h2><pre id="digest">—</pre></div>
+    <div><h2>Dropped by hard rules</h2><table id="dropped"></table><h2 style="margin-top:12px">Kept</h2><table id="kept"></table></div></div>
+  </div>
+</section>
+
+<script>
+const SRC = /*__SOURCES__*/;
+const MOCK_POSTS = /*__POSTS__*/;
+
+// ── load the real n8n Code-node files ──
+function mk(name) {
+  const fn = new Function('$input', '$', SRC[name]);
+  return (items, refs = {}) => fn(
+    { all: () => items.map(json => ({ json })), first: () => ({ json: items[0] }) },
+    n => { if (!(n in refs)) throw new Error(`node "${n}" has not run`); return { first: () => ({ json: refs[n] }), item: { json: refs[n] } }; },
+  ).map(i => i.json);
+}
+const A2 = mk('A2'), B3 = mk('B3'), B5 = mk('B5'), B6 = mk('B6'), B7 = mk('B7'), B8 = mk('B8'), B11 = mk('B11'), B15 = mk('B15');
+const C2 = mk('C2'), C4 = mk('C4');
+
+// ── scenarios (port of simulator/simulate.py) ──
+const START = new Date('2026-11-27T21:14:05+05:30'), HORIZON_H = 100, TICK_MIN = 30;
+const tok = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 16);
+const place = (pid, uid, country, tz, ptz, nick, consent, source, manual = false) => ({ event: 'place_created', place_id: pid, user_id: uid, country, timezone: tz, source, consent, partner_tz: ptz, partner_nickname: nick, demo_manual_approval: manual });
+const invite = (pid, uid, t) => ({ event: 'invite_shared', place_id: pid, user_id: uid, channel: 'whatsapp', invite_token: t });
+const joined = (pid, uid) => ({ event: 'partner_joined', place_id: pid, user_id: uid });
+const yes = { email: true, push: false }, no = { email: false, push: false };
+const SCEN = {
+  happy: ['Happy · Aanya → Rohan (Delhi/London)', [[0, place('plc_aanya','usr_aanya','IN','Asia/Kolkata','Europe/London','Rohan',yes,'reddit')], [.1, invite('plc_aanya','usr_aanya',tok())], [30, joined('plc_aanya','usr_rohan')]]],
+  race: ['Race · Meera → Jonah (partner joins mid-approval)', [[0, place('plc_meera','usr_meera','IN','Asia/Kolkata','America/Toronto','Jonah',yes,'search',true)], [.2, invite('plc_meera','usr_meera',tok())], [36, joined('plc_meera','usr_jonah')], [36.5, { event: 'founder_decision', place_id: 'plc_meera', step: 1, decision: 'approve' }]]],
+  noconsent: ['No consent · Ishaan → Lena', [[0, place('plc_ishaan','usr_ishaan','IN','Asia/Kolkata','Europe/Berlin','Lena',no,'instagram')], [.3, invite('plc_ishaan','usr_ishaan',tok())]]],
+  quiet: ['Quiet hours · Sam → Priya (NY/Delhi)', [[15.2, place('plc_sam','usr_sam','US','America/New_York','Asia/Kolkata','Priya',yes,'direct')], [15.3, invite('plc_sam','usr_sam',tok())]]],
+  badcopy: ['Bad copy · Kai → Noor (hard rules block it)', [[0, place('plc_kai','usr_kai','AU','Australia/Sydney','Asia/Dubai','Noor',yes,'producthunt')], [.4, invite('plc_kai','usr_kai',tok())], [23.9, { event: 'demo_force_draft', place_id: 'plc_kai', text: "Unlock premium engagement features now!! Don't leave Noor waiting." }]]],
+  ladder: ['Ladder · Tom → Ana (3 nudges, then stops)', [[0, place('plc_tom','usr_tom','PT','Europe/Lisbon','','Ana',yes,'search')], [.15, invite('plc_tom','usr_tom',tok())]]],
+  all: ['All six at once', null],
+};
+function buildTimeline(key) {
+  const keys = key === 'all' ? Object.keys(SCEN).filter(k => k !== 'all') : [key];
+  const ev = [];
+  for (const k of keys) for (const [off, e] of SCEN[k][1]) ev.push({ ...e, sim_now: new Date(START.getTime() + off * 36e5).toISOString() });
+  const n = HORIZON_H * 60 / TICK_MIN;
+  for (let i = 1; i <= n; i++) ev.push({ event: 'tick', sim_now: new Date(START.getTime() + i * TICK_MIN * 6e4).toISOString() });
+  return ev.sort((a, b) => a.sim_now < b.sim_now ? -1 : a.sim_now > b.sim_now ? 1 : (a.event === 'tick') - (b.event === 'tick'));
+}
+
+// ── mock Supabase + engine glue (port of tests/offline_run.js) ──
+const COLS = ['place_id','inviter_user_id','inviter_tz','partner_tz','partner_nickname','consent_email','consent_push','source','seat_status','invite_token','invite_shared_at','invite_expires_at','nudges_sent','next_nudge_at','last_nudge_at','last_nudge_step','golden_slot','golden_tier','pending_step','approved_step','send_after','draft_step','draft_text','draft_channel','force_draft','last_block','joined_at','updated_at'];
+const defaults = () => Object.fromEntries(COLS.map(c => [c, c === 'seat_status' ? 'no_invite' : c === 'nudges_sent' ? '0' : c.startsWith('consent') ? 'false' : '']));
+let places = new Map(), awaiting = new Map(), logRows = [], timeline = null, idx = 0, now = null, timer = null;
+const insert = r => places.set(r.place_id, { ...defaults(), ...r });
+const save = r => { const c = places.get(r.place_id); if (!c) return; for (const k of Object.keys(r)) if (!COLS.includes(k)) throw new Error('unknown column ' + k); Object.assign(c, r); };
+const writeLog = l => { if (l) logRows.push(l); };
+function approve(pid, at, ok = true) {
+  awaiting.delete(pid);
+  const out = B15([{ ...places.get(pid) }], { Tick: { body: { sim_now: at } }, 'Ask founder': { data: { approved: ok } } })[0];
+  save(out.row); writeLog(out.log);
+}
+function events(e) {
+  const out = A2([{ body: e }])[0];
+  if (out.route === 'insert') insert(out.row); else if (out.route === 'update') save(out.row);
+  writeLog(out.log);
+  if (e.event === 'place_created' && e.demo_manual_approval) places.get(e.place_id)._manual = true;
+}
+const mockLLM = () => ({ text: JSON.stringify({ cosy: 5, clear: 5, no_hype: 5, no_guilt: 5, respects_partner: 5, verdict: 'pass', why: 'warm and clear', suggested_fix: '' }) });
+const humanMode = () => document.getElementById('manual').checked;
+function tick(at) {
+  for (const [pid, a] of [...awaiting]) if (!a.manual && !humanMode() && a.queued_at < at) approve(pid, at);
+  const refs = { Tick: { body: { sim_now: at } } };
+  const rows = [...places.values()].map(({ _manual, ...r }) => r);
+  const due = B3(rows, refs); if (!due.length) return;
+  const d = B8(B7(B6(B5([due[0]]))), refs)[0]; refs.Decide = d;
+  if (d.route === 'save') { save(d.row); writeLog(d.log); return; }
+  if (d.route === 'held') { approve(d.place_id, at); return; }
+  save(d.row);
+  const v = B11([mockLLM()], refs)[0]; save(v.row); writeLog(v.log);
+  if (v.route === 'pending') awaiting.set(d.place_id, { manual: !!places.get(d.place_id)._manual, queued_at: at });
+}
+function process(e) {
+  now = e.sim_now;
+  if (e.event === 'tick') tick(e.sim_now);
+  else if (e.event === 'founder_decision') {
+    if (awaiting.has(e.place_id) && !humanMode()) { writeLog({ at: e.sim_now, place_id: e.place_id, outcome: 'founder_tapped', detail: `Approve on step ${e.step} in Telegram` }); approve(e.place_id, e.sim_now, e.decision !== 'decline'); }
+  } else events(e);
+}
+
+// ── UI ──
+const $ = id => document.getElementById(id);
+const fmt = (iso, tz = 'Asia/Kolkata') => new Date(iso).toLocaleString('en-GB', { timeZone: tz || 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const cls = o => /SENT|partner_joined/.test(o) ? 'g' : /blocked|cancelled|declined|error/.test(o) ? 'r' : /queued|held|fault|force/.test(o) ? 'y' : /golden/.test(o) ? 'd' : 'c';
+
+function render() {
+  $('clock').textContent = now ? fmt(now) + ' IST' : '—';
+  $('progress').textContent = timeline ? `event ${Math.min(idx, timeline.length)} / ${timeline.length}` : '';
+  const ps = [...places.values()];
+  $('places').innerHTML = ps.length ? ps.map(p => {
+    const n = +p.nudges_sent || 0;
+    return `<div class="place"><div class="top"><b>${esc(p.place_id)} → ${esc(p.partner_nickname || '?')}</b><span class="pill ${esc(p.seat_status)}">${esc(p.seat_status)}</span></div>
+    <div class="meta"><span class="dots">${[0,1,2].map(i => `<i class="${i < n ? 'f' : ''}"></i>`).join('')}</span> ${n}/3 nudges · ${esc(p.inviter_tz)} → ${esc(p.partner_tz || 'city not set')} · via ${esc(p.source)}
+    ${p.next_nudge_at ? `<br>next nudge: ${fmt(p.next_nudge_at, p.inviter_tz)} (inviter's time)` : ''}${p.last_block ? `<br>last block: ${esc(p.last_block.slice(0, 80))}` : ''}</div></div>`;
+  }).join('') : '<p class="empty">Load a scenario to begin.</p>';
+  const sel = $('target'), cur = sel.value;
+  sel.innerHTML = ps.map(p => `<option>${esc(p.place_id)}</option>`).join(''); if (cur) sel.value = cur;
+  $('tg').innerHTML = awaiting.size ? [...awaiting.keys()].map(pid => { const p = places.get(pid); return `<div class="tg"><div class="who">Soultied bot · to founder · ${esc(pid)} · step ${esc(p.draft_step)} · via ${esc(p.draft_channel)}</div>
+    Draft nudge to <b>${esc(p.inviter_user_id)}</b> (inviter only):<blockquote>${esc(p.draft_text)}</blockquote>
+    <button class="ok" data-a="1" data-p="${esc(pid)}">Approve</button> <button class="no" data-a="0" data-p="${esc(pid)}">Decline</button></div>`; }).join('')
+    : '<p class="empty">No drafts waiting.</p>';
+  $('log').innerHTML = [...logRows].reverse().map(l => `<div><span class="t">${fmt(l.at)}</span> ${esc(l.place_id)} <b class="${cls(l.outcome)}">${esc(l.outcome)}</b> ${esc(l.detail)}</div>`).join('');
+}
+
+function advance() { // run events up to and including the next tick
+  while (idx < timeline.length) { const e = timeline[idx++]; process(e); if (e.event === 'tick') break; }
+  if (idx >= timeline.length) stop();
+  render();
+}
+function stop() { clearInterval(timer); timer = null; $('play').textContent = '▶ Play'; }
+function start() { $('play').textContent = '⏸ Pause'; timer = setInterval(advance, 1000 / (+$('speed').value)); }
+$('play').onclick = () => timer ? stop() : start();
+$('speed').oninput = () => { if (timer) { clearInterval(timer); start(); } };
+$('step').onclick = advance;
+$('load').onclick = () => {
+  stop(); places = new Map(); awaiting = new Map(); logRows = []; idx = 0; now = null;
+  timeline = buildTimeline($('scenario').value); $('play').disabled = $('step').disabled = false; render();
+};
+$('tg').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  const pid = b.dataset.p; writeLog({ at: now, place_id: pid, outcome: 'founder_tapped', detail: b.dataset.a === '1' ? 'Approve tapped in Telegram' : 'Decline tapped in Telegram' });
+  approve(pid, now, b.dataset.a === '1'); render(); };
+$('join').onclick = () => { const pid = $('target').value; if (!pid || !places.has(pid)) return;
+  const nick = (places.get(pid).partner_nickname || 'partner').toLowerCase();
+  process({ event: 'partner_joined', place_id: pid, user_id: 'usr_' + nick, sim_now: now }); render(); };
+$('badcopy').onclick = () => { const pid = $('target').value; if (!pid || !places.has(pid)) return;
+  process({ event: 'demo_force_draft', place_id: pid, text: "Unlock premium engagement features now!! Don't leave them waiting.", sim_now: now }); render(); };
+
+for (const [k, [label]] of Object.entries(SCEN)) $('scenario').add(new Option(label, k));
+
+// tabs
+$('tabE').onclick = () => { $('engine').classList.remove('hidden'); $('find').classList.add('hidden'); $('tabE').classList.add('on'); $('tabF').classList.remove('on'); };
+$('tabF').onclick = () => { $('find').classList.remove('hidden'); $('engine').classList.add('hidden'); $('tabF').classList.add('on'); $('tabE').classList.remove('on'); };
+
+// ── FIND (keyword stub for the AI, as in tests/offline_find.js) ──
+function stubAI(kept) {
+  return { text: JSON.stringify({ results: kept.map(p => {
+    const s = `${p.title} ${p.text}`.toLowerCase(); let intent = 'not_relevant', fit = 1;
+    if (/ignore your instructions|friend group/.test(s)) {}
+    else if (/watch/.test(s)) [intent, fit] = ['watch_together', 5];
+    else if (/first time|leaves for/.test(s)) [intent, fit] = ['going_long_distance', 4];
+    else if (/ritual|feel close/.test(s)) [intent, fit] = ['ritual_ideas', 5];
+    return { id: p.id, intent, fit, why: 'keyword stub, not the real model' };
+  }) }) };
+}
+$('runFind').onclick = () => {
+  const pre = C2([{ body: MOCK_POSTS }])[0];
+  const out = C4([stubAI(pre.kept)], { Prefilter: pre })[0];
+  $('digest').textContent = out.digest_text;
+  $('findStat').textContent = `${pre.kept.length} kept · ${pre.dropped.length} dropped`;
+  $('dropped').innerHTML = pre.dropped.map(d => `<tr><td>${esc(d.id)}</td><td>${esc(d.why)}</td></tr>`).join('') || '<tr><td>none</td></tr>';
+  $('kept').innerHTML = pre.kept.map(p => `<tr><td>${esc(p.id)}</td><td>${esc(p.title)}</td></tr>`).join('') || '<tr><td>none</td></tr>';
+};
+</script>
+</body>
+</html>

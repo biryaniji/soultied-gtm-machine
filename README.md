@@ -109,6 +109,13 @@ Open `web/invite.html` locally (double-click it, or run `python3 -m http.server`
 - The two characters are placeholders. Swap in the starter-pack sprites for the final video.
 - In the demo the page and n8n both run on your laptop. A page served from a public https site may be blocked by the browser from calling localhost.
 
+## 4b · The founder console (live frontend)
+
+`web/console.html` runs the real n8n Code files in the browser. No n8n, Supabase or server needed. Double-click it.
+Pick a scenario → **Play**. Watch the `places` table and event log update, tap **Approve / Decline** on the Telegram-style drafts yourself,
+or inject **Partner joins** / **Force bad copy** at any moment. The **FIND listener** tab runs the mock-post batch through the hard rules and shows the digest.
+After editing any file in `n8n/`, rebuild with `node web/build-console.js` (it bakes the code into the page).
+
 ## 5 · A 30-second demo segment for the video
 
 Split screen: the Supabase `places` and `log` tables on the left, n8n executions and Telegram on the right.
